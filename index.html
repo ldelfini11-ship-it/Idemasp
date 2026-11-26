@@ -172,9 +172,9 @@ site:()=>`<label>Aviso na página inicial</label><input id="sa" value="${esc(S.c
 function telaFrequencia(){
   const html=`<h3>Relatório de presenças</h3>
     <div class="grid">
-      <div><label>Turma</label><select id="freqTurma" onchange="atualizaFrequencia()"><option value="">Todas as turmas</option>${(S.freq?.turmas||[]).map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></div>
-      <div><label>Aluno</label><select id="freqAluno" onchange="atualizaFrequencia()"><option value="">Todos os alunos</option>${(S.freq?.alunos||[]).map(a=>`<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('')}</select></div>
-      <div><label>Mês / ano</label><select id="freqMes" onchange="atualizaFrequencia()"><option value="">Todos os meses</option>${(S.freq?.meses||[]).slice().sort().map(m=>`<option value="${esc(m)}">${esc(mesNome(m))}</option>`).join('')}</select></div>
+      <div><label>Turma</label><select id="freqTurma" onchange="atualizaFrequencia()"><option value="">Todas as turmas</option>${(S.freq?.turmas||[]).slice().sort(comparaTextoAZ).map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></div>
+      <div><label>Aluno</label><select id="freqAluno" onchange="atualizaFrequencia()"><option value="">Todos os alunos</option>${(S.freq?.alunos||[]).slice().sort((a,b)=>comparaTextoAZ(a.nome,b.nome)).map(a=>`<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('')}</select></div>
+      <div><label>Mês / ano</label><select id="freqMes" onchange="atualizaFrequencia()"><option value="">Todos os meses</option>${(S.freq?.meses||[]).slice().sort((a,b)=>chaveOrdemMes(b)-chaveOrdemMes(a)).map(m=>`<option value="${esc(m)}">${esc(mesNome(m))}</option>`).join('')}</select></div>
     </div>
     <p id="freqTotal" style="font-weight:600"></p>
     <div class="dias">
@@ -199,6 +199,19 @@ async function carregaFrequencia(forcar=false){
   atualizaFrequencia();
 }
 
+function chaveOrdemMes(valor){
+  const s=String(valor||'').trim();
+  let m=s.match(/^(\d{4})-(\d{1,2})/);
+  if(m)return Number(m[1])*100+Number(m[2]);
+  m=s.match(/^(\d{1,2})\/(\d{4})$/);
+  if(m)return Number(m[2])*100+Number(m[1]);
+  return 0;
+}
+
+function comparaTextoAZ(a,b){
+  return String(a||'').localeCompare(String(b||''),'pt-BR',{sensitivity:'base',numeric:true});
+}
+
 function dadosFrequenciaFiltrados(){
   const turma=$('#freqTurma')?.value||'';
   const aluno=$('#freqAluno')?.value||'';
@@ -207,8 +220,12 @@ function dadosFrequenciaFiltrados(){
     (!turma||String(r.turma||'').split(',').map(x=>x.trim()).includes(turma))&&
     (!aluno||r.alunoId===aluno)&&
     (!mes||r.mes===mes)
-  ).sort((a,b)=>String(a.data).localeCompare(String(b.data),'pt-BR')||
-    String(a.aluno).localeCompare(String(b.aluno),'pt-BR'));
+  ).sort((a,b)=>
+    chaveOrdemMes(b.mes)-chaveOrdemMes(a.mes)||
+    comparaTextoAZ(a.turma,b.turma)||
+    comparaTextoAZ(a.aluno,b.aluno)||
+    String(b.data||'').localeCompare(String(a.data||''))
+  );
 }
 
 function dataFrequencia(v){
@@ -264,9 +281,11 @@ function exportaFrequencia(){
     'Curso':g.curso,'Sigla':g.sigla,'Mês':g.mes?mesNome(g.mes):'',
     'Aulas registradas':g.aulas,'Presenças':g.presencas,'Faltas':g.faltas,
     'Frequência (%)':g.aulas?Math.round(g.presencas/g.aulas*10000)/100:0
-  })).sort((a,b)=>String(a['Mês']).localeCompare(String(b['Mês']),'pt-BR')||
-    String(a['Turma']).localeCompare(String(b['Turma']),'pt-BR')||
-    String(a['Aluno']).localeCompare(String(b['Aluno']),'pt-BR'));
+  })).sort((a,b)=>
+    chaveOrdemMes(b['Mês'])-chaveOrdemMes(a['Mês'])||
+    comparaTextoAZ(a['Turma'],b['Turma'])||
+    comparaTextoAZ(a['Aluno'],b['Aluno'])
+  );
 
   const wb=XLSX.utils.book_new();
   const wsD=XLSX.utils.json_to_sheet(detalhamento);
