@@ -57,7 +57,8 @@ function abas(){const u=S.d.user.nivel,x=[];
   if(podeNotas()||podePres())x.push(['lancar',podeNotas()&&podePres()?'Lançar notas e presença':podeNotas()?'Lançar notas':'Lançar presença']);
   if(u=='admin'||u=='cadastro')x.push(['cadastro','Novo aluno'],['alunos','Alunos']);
   if(u=='admin')x.push(['frequencia','Presenças'],['usuarios','Usuários'],['cursos','Cursos'],['site','Site']);return x}
-function painel(){const d=S.d;return `${logo()}<div class="card"><b>${esc(d.user.nome)}</b> (${esc(NIVEIS[d.user.nivel]||d.user.nivel)}) ${back()}<div class="tabs" style="margin-top:12px">${abas().map(t=>`<button class="${S.tab==t[0]?'on':''}" onclick="go('painel','${t[0]}')">${t[1]}</button>`).join('')}</div></div><div class="card">${tabs[S.tab]()}</div>`}
+const VERSAO_SISTEMA='v1.0.3';
+function painel(){const d=S.d;return `${logo()}<div class="card"><b>${esc(d.user.nome)}</b> (${esc(NIVEIS[d.user.nivel]||d.user.nivel)}) ${back()}${d.user.nivel==='admin'?`<p style="margin:8px 0 0;font-size:12px;color:#64748b">Versão do sistema: <b>${VERSAO_SISTEMA}</b></p>`:''}<div class="tabs" style="margin-top:12px">${abas().map(t=>`<button class="${S.tab==t[0]?'on':''}" onclick="go('painel','${t[0]}')">${t[1]}</button>`).join('')}</div></div><div class="card">${tabs[S.tab]()}</div>`}
 const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 //GRAF
 const DIAS=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
