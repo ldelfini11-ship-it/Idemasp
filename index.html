@@ -48,7 +48,7 @@ async function entrar(t){
 
 function boletim(){const b=S.d,ms=[...new Set(b.itens.flatMap(i=>Object.keys(i.meses)))].sort();
   return `${logo()}<div class="card"><h2>Boletim de ${esc(b.aluno.nome)}</h2><p>${b.aluno.idade?b.aluno.idade+' anos · ':''}Turma ${esc(b.aluno.turma)} · ${esc(b.aluno.dia)}${b.aluno.tipo?' · '+esc(TIPOS[b.aluno.tipo]||b.aluno.tipo):''}</p>${back()}</div>`+
-  b.cursos.map(c=>`<div class="card"><h3>${esc(c.nome)} (${esc(c.sigla)})</h3><p>Presenças: <b>${c.presencas}</b> · Faltas: <b>${c.faltas}</b> de 3 permitidas · ${c.aulas} aulas no curso</p>`+
+  b.cursos.map(c=>`<div class="card"><h3>${esc(c.nome)} (${esc(c.sigla)})</h3><p>Presenças: <b>${c.presencas}</b> · Faltas: <b>${c.faltas}</b> de 3 permitidas · Faltas justificadas: <b>${c.justificadas||0}</b> · Frequência: <b>${c.frequencia||0}%</b></p>`+
     (c.faltas>3?`<div class="warn bad">Reprovado por faltas</div>`:c.faltas==3?`<div class="warn">Atenção: limite de 3 faltas atingido. Mais uma falta reprova o aluno.</div>`:'')+`</div>`).join('')+
   `<div class="card"><h3>Evolução mensal (média das notas)</h3>${grafico(b.mensal||{})}</div><div class="card"><h3>Avaliações (1 a 5)</h3><div class="tbl"><table><tr><th>Item</th><th>Média geral</th>${ms.map(m=>`<th>${mesNome(m)}</th>`).join('')}</tr>`+
   b.itens.map(i=>`<tr><td>${i.item}</td><td><b>${i.media??'-'}</b></td>${ms.map(m=>`<td>${i.meses[m]??'-'}</td>`).join('')}</tr>`).join('')+`</table></div></div>`}
@@ -88,21 +88,26 @@ function listaAl(){const L=S.l,q=norm(L.q||''),l=S.d.alunos.filter(a=>(!L.turma|
 function lSel(id){if(!S.l.data)return msg('Escolha a data da aula');S.l.id=id;S.l.fase='confirma';render()}
 function lancar(){S.l=S.l||{fase:'lista',data:hoje(),turma:'',q:''};const L=S.l,a=S.d.alunos.find(x=>x.id===L.id);
   if(!S.d.alunos.length)return '<p>Nenhum aluno cadastrado nas suas turmas ainda.</p>';
-  if(L.fase=='lista')return `<h3>Escolher aluno</h3><label>Turma</label><select onchange="S.l.turma=this.value;$('#lista').innerHTML=listaAl()"><option value="">Todas as minhas turmas</option>${minhasTurmas().map(t=>`<option ${t===L.turma?'selected':''}>${esc(t)}</option>`).join('')}</select><label>Data da aula</label><input type="date" value="${L.data}" onchange="S.l.data=this.value"><label>Buscar aluno</label><input value="${esc(L.q)}" placeholder="Digite parte do nome" autocomplete="off" oninput="S.l.q=this.value;$('#lista').innerHTML=listaAl()"><div id="lista">${listaAl()}</div>`;
+  if(L.fase=='lista')return `<h3>Escolher aluno</h3>`+(podePres()?`<section class="ficha"><h4>Finalizar chamada da turma</h4><p>O sistema lançará F para alunos ativos e matriculados sem registro. Presenças e faltas justificadas já lançadas serão preservadas.</p><label>Turma</label><select id="chTurma" onchange="atualizaCursosChamada()"><option value="">Selecione a turma</option>${minhasTurmas().map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select><label>Curso</label><select id="chCurso"><option value="">Selecione o curso</option>${cursosChamada('').map(c=>`<option value="${esc(c)}">${esc(nomeCurso(c))}</option>`).join('')}</select><label>Data da aula</label><input id="chData" type="date" value="${L.data}"><button class="big o" onclick="finalizarChamada()">Finalizar chamada e lançar faltas</button></section>`:'')+`<label>Turma</label><select onchange="S.l.turma=this.value;$('#lista').innerHTML=listaAl()"><option value="">Todas as minhas turmas</option>${minhasTurmas().map(t=>`<option ${t===L.turma?'selected':''}>${esc(t)}</option>`).join('')}</select><label>Data da aula</label><input type="date" value="${L.data}" onchange="S.l.data=this.value"><label>Buscar aluno</label><input value="${esc(L.q)}" placeholder="Digite parte do nome" autocomplete="off" oninput="S.l.q=this.value;$('#lista').innerHTML=listaAl()"><div id="lista">${listaAl()}</div>`;
   if(L.fase=='confirma')return `<h3>Confirme os dados do aluno</h3>${ficha(a)}<p><b>Data da aula:</b> ${dmy(L.data)}</p><button class="big" onclick="S.l.fase='form';render()">Confirmar e lançar</button><button class="big g" onclick="S.l.fase='lista';render()">Voltar</button>`;
   if(L.fase=='form')return `<h3>${esc(a.nome)}</h3><p>Turma ${esc(a.turma)} · aula de ${dmy(L.data)}</p>`+
-    (podePres()?`<h4>Presença</h4><label>Curso</label><select id="cu">${a.cursos.split(',').map(c=>`<option value="${esc(c)}">${esc(nomeCurso(c))}</option>`).join('')}</select><label>Situação</label><select id="st"><option value="P">Presente</option><option value="F">Falta</option></select>`:'')+
+    (podePres()?`<h4>Presença</h4><label>Curso</label><select id="cu">${a.cursos.split(',').map(c=>`<option value="${esc(c)}">${esc(nomeCurso(c))}</option>`).join('')}</select><label>Situação</label><select id="st" onchange="toggleJustificativa()"><option value="P">Presente</option><option value="F">Falta</option><option value="FJ">Falta justificada</option></select><div id="justificativaBox" hidden><label>Tipo/referência da justificativa (ex.: atestado)</label><input id="jf" maxlength="200" placeholder="Informe o tipo ou referência, sem dados médicos pessoais"></div>`:'')+
     (podeNotas()?`<h4>Notas (1 a 5, números inteiros)</h4><div class="grid">${ITENS.map((i,k)=>`<div><label>${i}</label><input id="i${k}" type="number" min="1" max="5" step="1" inputmode="numeric"></div>`).join('')}</div>`:'')+
     `<button class="big" onclick="lFinaliza()">Finalizar lançamento</button><button class="big g" onclick="S.l.fase='confirma';render()">Voltar</button>`;
   const R=L.res,md=R.notas.length?(R.notas.reduce((t,n)=>t+n.nota,0)/R.notas.length).toFixed(1).replace('.',','):'';
   return `<h3>Lançamento concluído</h3><div class="ficha"><p><b>Aluno:</b> ${esc(a.nome)}</p><p><b>Turma:</b> ${esc(a.turma)} · <b>Aula:</b> ${dmy(L.data)}</p>`+
-    (R.presenca?`<p><b>Presença:</b> ${esc(nomeCurso(R.presenca.curso))} — ${R.presenca.status=='P'?'Presente':'Falta'}</p><p><b>Faltas no curso:</b> ${R.faltas} (limite: 3)</p>`+(R.faltas>3?'<div class="warn bad">Aluno reprovado por faltas</div>':R.faltas==3?'<div class="warn">Atenção: limite de 3 faltas atingido</div>':''):'')+
+    (R.presenca?`<p><b>Presença:</b> ${esc(nomeCurso(R.presenca.curso))} — ${R.presenca.status=='P'?'Presente':R.presenca.status=='FJ'?'Falta justificada':'Falta'}</p><p><b>Faltas no curso:</b> ${R.faltas} (limite: 3)</p>`+(R.faltas>3?'<div class="warn bad">Aluno reprovado por faltas</div>':R.faltas==3?'<div class="warn">Atenção: limite de 3 faltas atingido</div>':''):'')+
     (R.notas.length?`<p><b>Notas:</b> ${R.notas.length} de 10 itens · média do dia <b>${md}</b></p><div class="tbl"><table>${R.notas.map(n=>`<tr><td>${esc(n.item)}</td><td>${n.nota}</td></tr>`).join('')}</table></div>`:'')+
     `<p><b>Lançado por:</b> ${esc(S.d.user.nome)} em ${dh(R.quando)}</p></div><button class="big" onclick="S.l={fase:'lista',data:S.l.data,turma:S.l.turma,q:''};render()">Lançar outro aluno</button>`}
+function cursosChamada(turma){const alunos=S.d.alunos.filter(a=>(!turma||String(a.turma||'').split(',').some(t=>norm(t)===norm(turma)))&&norm(a.matricula||'Matriculado')==='matriculado');return [...new Set(alunos.flatMap(a=>String(a.cursos||'').split(',').map(c=>c.trim()).filter(Boolean)))].sort((a,b)=>comparaTextoAZ(nomeCurso(a),nomeCurso(b)))}
+function atualizaCursosChamada(){const sel=$('#chCurso');if(!sel)return;const atual=sel.value,cs=cursosChamada(V('#chTurma'));sel.innerHTML='<option value="">Selecione o curso</option>'+cs.map(c=>`<option value="${esc(c)}">${esc(nomeCurso(c))}</option>`).join('');if(cs.includes(atual))sel.value=atual}
+async function finalizarChamada(){const turma=V('#chTurma'),curso=V('#chCurso'),data=V('#chData');if(!turma||!curso||!data)return msg('Selecione turma, curso e data da aula');if(!confirm('Finalizar a chamada de '+turma+' — '+nomeCurso(curso)+' em '+dmy(data)+'? Alunos ativos sem lançamento receberão falta.'))return;const r=await api('finalizarChamada',{turma,curso,data});if(r.erro)return;alert(r.jaFinalizada?r.mensagem:r.mensagem+'\nFaltas lançadas: '+r.faltasCriadas+' de '+r.alunosConsiderados+' alunos considerados.');}
+function toggleJustificativa(){const b=$('#justificativaBox');if(b)b.hidden=V('#st')!=='FJ'}
 async function lFinaliza(){const L=S.l,a=S.d.alunos.find(x=>x.id===L.id);
   const notas=podeNotas()?ITENS.map((item,k)=>({item,nota:$('#i'+k).value})).filter(n=>n.nota!=='').map(n=>({item:n.item,nota:+n.nota})):[];
   if(notas.some(n=>!Number.isInteger(n.nota)||n.nota<1||n.nota>5))return msg('Use notas inteiras de 1 a 5');
-  const presenca=podePres()?{curso:V('#cu'),status:V('#st')}:null;
+  const presenca=podePres()?{curso:V('#cu'),status:V('#st'),justificativa:V('#jf')}:null;
+  if(presenca?.status==='FJ'&&!presenca.justificativa.trim())return msg('Informe o tipo ou a referência da justificativa');
   if(!notas.length&&!presenca)return msg('Preencha ao menos uma nota');
   const r=await envia('lancar',{alunoId:a.id,data:L.data,notas,presenca});if(r.erro)return;
   L.res={...r,notas,presenca};L.fase='fim';render()}
@@ -173,9 +178,9 @@ site:()=>`<label>Aviso na página inicial</label><input id="sa" value="${esc(S.c
 function telaFrequencia(){
   const html=`<h3>Relatório de presenças</h3>
     <div class="grid">
-      <div><label>Turma (pesquise pelo nome)</label><div class="freq-combo"><input id="freqTurma" placeholder="Todas as turmas" autocomplete="off" onfocus="abreFreqOpcoes('turma')" onclick="abreFreqOpcoes('turma')" oninput="filtraFreqOpcoes('turma');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('turma'),150)"><div id="freqOpcoesTurma" class="freq-opcoes" hidden></div></div></div>
-      <div><label>Curso (pesquise pelo nome)</label><div class="freq-combo"><input id="freqCurso" placeholder="Todos os cursos" autocomplete="off" onfocus="abreFreqOpcoes('curso')" onclick="abreFreqOpcoes('curso')" oninput="filtraFreqOpcoes('curso');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('curso'),150)"><div id="freqOpcoesCurso" class="freq-opcoes" hidden></div></div></div>
-      <div><label>Aluno (pesquise pelo nome)</label><div class="freq-combo"><input id="freqAluno" placeholder="Todos os alunos" autocomplete="off" onfocus="abreFreqOpcoes('aluno')" onclick="abreFreqOpcoes('aluno')" oninput="filtraFreqOpcoes('aluno');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('aluno'),150)"><div id="freqOpcoesAluno" class="freq-opcoes" hidden></div></div></div>
+      <div><label>Turma (pesquise pelo nome)</label><div class="freq-combo"><input id="freqTurma" placeholder="Todas as turmas" autocomplete="off" onfocus="abreFreqOpcoes('turma')" oninput="filtraFreqOpcoes('turma');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('turma'),150)"><div id="freqOpcoesTurma" class="freq-opcoes" hidden></div></div></div>
+      <div><label>Curso (pesquise pelo nome)</label><div class="freq-combo"><input id="freqCurso" placeholder="Todos os cursos" autocomplete="off" onfocus="abreFreqOpcoes('curso')" oninput="filtraFreqOpcoes('curso');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('curso'),150)"><div id="freqOpcoesCurso" class="freq-opcoes" hidden></div></div></div>
+      <div><label>Aluno (pesquise pelo nome)</label><div class="freq-combo"><input id="freqAluno" placeholder="Todos os alunos" autocomplete="off" onfocus="abreFreqOpcoes('aluno')" oninput="filtraFreqOpcoes('aluno');atualizaFrequencia()" onblur="setTimeout(()=>fechaFreqOpcoes('aluno'),150)"><div id="freqOpcoesAluno" class="freq-opcoes" hidden></div></div></div>
       <div><label>Mês / ano</label><select id="freqMes" onchange="atualizaFrequencia()"><option value="">Todos os meses</option>${(S.freq?.meses||[]).slice().sort((a,b)=>chaveOrdemMes(b)-chaveOrdemMes(a)).map(m=>`<option value="${esc(m)}">${esc(mesNome(m))}</option>`).join('')}</select></div>
     </div>
     <p id="freqTotal" style="font-weight:600"></p>
@@ -183,7 +188,7 @@ function telaFrequencia(){
       <button class="s" onclick="exportaFrequencia()">Exportar Excel</button>
       <button class="s g" onclick="carregaFrequencia(true)">Atualizar dados</button>
     </div>
-    <div class="tbl"><table><thead><tr><th>Turma</th><th>Aluno</th><th>Curso</th><th>Data</th><th>Mês</th><th>Status</th></tr></thead><tbody id="freqCorpo"><tr><td colspan="6">Carregando...</td></tr></tbody></table></div>`;
+    <div class="tbl"><table><thead><tr><th>Turma</th><th>Aluno</th><th>Curso</th><th>Data</th><th>Mês</th><th>Status</th><th>Justificativa</th></tr></thead><tbody id="freqCorpo"><tr><td colspan="7">Carregando...</td></tr></tbody></table></div>`;
   if(!S.freq && !S.freqLoading) carregaFrequencia();
   else if(S.freq) setTimeout(atualizaFrequencia,0);
   return html;
@@ -244,7 +249,7 @@ function filtraFreqOpcoes(tipo){
 function renderFreqOpcoes(tipo,lista){
   const caixa=$('#freqOpcoes'+tipo[0].toUpperCase()+tipo.slice(1));
   if(!caixa)return;
-  caixa.innerHTML=lista.length?lista.map(valor=>`<button type="button" class="freq-opcao" onmousedown="event.preventDefault();selecionaFreq('${tipo}',${esc(JSON.stringify(valor))})">${esc(valor)}</button>`).join(''):'<div class="freq-sem-opcao">Nenhuma opção encontrada.</div>';
+  caixa.innerHTML=lista.length?lista.map(valor=>`<button type="button" class="freq-opcao" onmousedown="event.preventDefault();selecionaFreq('${tipo}',${JSON.stringify(valor).replace(/</g,'\\u003c')})">${esc(valor)}</button>`).join(''):'<div class="freq-sem-opcao">Nenhuma opção encontrada.</div>';
   caixa.hidden=false;
 }
 
@@ -301,8 +306,8 @@ function atualizaFrequencia(){
     <td>${esc(r.turma)}</td><td>${esc(r.aluno)}</td>
     <td>${esc(r.curso)}</td><td>${esc(dataFrequencia(r.data))}</td>
     <td>${esc(r.mes?mesNome(r.mes):'')}</td>
-    <td>${r.status==='P'?'Presença':r.status==='F'?'Falta':esc(r.status)}</td>
-  </tr>`).join(''):'<tr><td colspan="6">Nenhum registro encontrado.</td></tr>';
+    <td>${r.status==='P'?'Presença':r.status==='F'?'Falta':r.status==='FJ'?'Falta justificada':esc(r.status)}</td><td>${esc(r.justificativa||'')}</td>
+  </tr>`).join(''):'<tr><td colspan="7">Nenhum registro encontrado.</td></tr>';
 }
 
 function exportaFrequencia(){
@@ -318,21 +323,23 @@ function exportaFrequencia(){
     'Sigla':r.cursoSigla,
     'Data':dataFrequencia(r.data),
     'Mês':r.mes?mesNome(r.mes):'',
-    'Status':r.status==='P'?'Presença':r.status==='F'?'Falta':r.status
+    'Status':r.status==='P'?'Presença':r.status==='F'?'Falta':r.status==='FJ'?'Falta justificada':r.status,
+    'Justificativa':r.justificativa||''
   }));
 
   const grupos=new Map();
   registros.forEach(r=>{
     const k=[r.turma,r.alunoId,r.aluno,r.cursoSigla,r.curso,r.mes].join('|');
-    if(!grupos.has(k))grupos.set(k,{turma:r.turma,aluno:r.aluno,id:r.alunoId,curso:r.curso,sigla:r.cursoSigla,mes:r.mes,aulas:0,presencas:0,faltas:0});
+    if(!grupos.has(k))grupos.set(k,{turma:r.turma,aluno:r.aluno,id:r.alunoId,curso:r.curso,sigla:r.cursoSigla,mes:r.mes,aulas:0,presencas:0,faltas:0,justificadas:0});
     const g=grupos.get(k);g.aulas++;
     if(r.status==='P')g.presencas++;
     if(r.status==='F')g.faltas++;
+    if(r.status==='FJ')g.justificadas++;
   });
   const resumo=[...grupos.values()].map(g=>({
     'Turma':g.turma,'Aluno':g.aluno,'ID do aluno':g.id,
     'Curso':g.curso,'Sigla':g.sigla,'Mês':g.mes?mesNome(g.mes):'',
-    'Aulas registradas':g.aulas,'Presenças':g.presencas,'Faltas':g.faltas,
+    'Aulas registradas':g.aulas,'Presenças':g.presencas,'Faltas':g.faltas,'Faltas justificadas':g.justificadas,
     'Frequência (%)':g.aulas?Math.round(g.presencas/g.aulas*10000)/100:0
   })).sort((a,b)=>
     chaveOrdemMes(b['Mês'])-chaveOrdemMes(a['Mês'])||
@@ -347,8 +354,8 @@ function exportaFrequencia(){
   if(resumo.length)wsR['!autofilter']={ref:wsR['!ref']};
   wsD['!freeze']={xSplit:0,ySplit:1};
   wsR['!freeze']={xSplit:0,ySplit:1};
-  wsD['!cols']=[{wch:18},{wch:30},{wch:14},{wch:24},{wch:10},{wch:15},{wch:12},{wch:14}];
-  wsR['!cols']=[{wch:18},{wch:30},{wch:14},{wch:24},{wch:10},{wch:12},{wch:18},{wch:14},{wch:12},{wch:16}];
+  wsD['!cols']=[{wch:18},{wch:30},{wch:14},{wch:24},{wch:10},{wch:15},{wch:12},{wch:22},{wch:32}];
+  wsR['!cols']=[{wch:18},{wch:30},{wch:14},{wch:24},{wch:10},{wch:12},{wch:18},{wch:14},{wch:12},{wch:22},{wch:16}];
   XLSX.utils.book_append_sheet(wb,wsD,'Detalhamento');
   XLSX.utils.book_append_sheet(wb,wsR,'Resumo');
   XLSX.writeFile(wb,'Relatorio_Presencas_IDEMASP.xlsx');
